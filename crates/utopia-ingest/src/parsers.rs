@@ -506,7 +506,7 @@ pub fn pptx(bytes: &[u8]) -> anyhow::Result<String> {
     } else {
         let mut slides: Vec<(u32, String)> = Vec::new();
         for i in 0..archive.len() {
-            let name = archive.by_index(i)?.name().to_string();
+            let name = archive.by_index(i)?.name()?.into_owned();
             if let Some(num) = name
                 .strip_prefix("ppt/slides/slide")
                 .and_then(|s| s.strip_suffix(".xml"))
@@ -731,7 +731,15 @@ fn pptx_slide_ids(xml: &str) -> anyhow::Result<Vec<String>> {
 fn pptx_order(
     archive: &mut zip::ZipArchive<Cursor<Vec<u8>>>,
 ) -> anyhow::Result<Option<Vec<String>>> {
-    let has_root = archive.file_names().any(|n| n == "_rels/.rels");
+    let mut has_root = false;
+    let mut has_presentation = false;
+    for name in archive.file_names() {
+        match name?.as_ref() {
+            "_rels/.rels" => has_root = true,
+            "ppt/presentation.xml" => has_presentation = true,
+            _ => {}
+        }
+    }
     let main = if has_root {
         let xml = pptx_part(archive, "_rels/.rels")?;
         let mut roots = pptx_relationships(&xml, "officeDocument", "")?.into_values();
@@ -740,7 +748,7 @@ fn pptx_order(
             .context("PPTX has no presentation relationship")?;
         anyhow::ensure!(roots.next().is_none(), "PPTX has multiple presentations");
         main
-    } else if archive.file_names().any(|n| n == "ppt/presentation.xml") {
+    } else if has_presentation {
         "ppt/presentation.xml".to_string()
     } else {
         // Preserve the existing behavior for legacy partial packages. If a
